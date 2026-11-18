@@ -8,7 +8,7 @@ clicking "Book" at the same second, **without ever selling the same seat twice**
 | Step | Goal | Status |
 |---|---|---|
 | 1 | Events, seats, bookings REST API + **prove the double-booking bug** with a concurrency test | ✅ Done |
-| 2 | Fix it: DB constraint, optimistic locking, pessimistic locking — compare them | ⏳ |
+| 2 | Fix it 3 ways: optimistic lock, pessimistic lock, atomic conditional update | ✅ Done |
 | 3 | Redis: seat holds with 5-min expiry, distributed lock; RabbitMQ for confirmations | ⏳ |
 | 4 | WebSocket live seat map + simple frontend; JWT security; rate limiting | ⏳ |
 | 5 | PostgreSQL + Docker Compose, k6 load test, Prometheus/Grafana, deploy | ⏳ |
@@ -24,6 +24,34 @@ clicking "Book" at the same second, **without ever selling the same seat twice**
 Why: `BookingService.book()` does *check-then-act* — it reads the seat, sees `AVAILABLE`,
 then marks it `BOOKED`. Concurrent requests all pass the check before any of them commits.
 (It's exactly 10 because the HikariCP connection pool has 10 connections.)
+
+## Step 2 result — the fix (3 ways)
+
+`BookingConcurrencyTest` runs every strategy through two scenarios:
+
+```
+50 buyers -> 1 seat      | OPTIMISTIC    |    1 ok |   49 rejected |    1 bookings in DB
+50 buyers -> 1 seat      | PESSIMISTIC   |    1 ok |   49 rejected |    1 bookings in DB
+50 buyers -> 1 seat      | ATOMIC_UPDATE |    1 ok |   49 rejected |    1 bookings in DB
+1000 buyers -> 100 seats | OPTIMISTIC    |  100 ok |  900 rejected |  100 bookings in DB
+1000 buyers -> 100 seats | PESSIMISTIC   |  100 ok |  900 rejected |  100 bookings in DB
+1000 buyers -> 100 seats | ATOMIC_UPDATE |  100 ok |  900 rejected |  100 bookings in DB
+```
+
+| Strategy | How it works | Losers get | Trade-off |
+|---|---|---|---|
+| `OPTIMISTIC` | `@Version` column → `UPDATE ... WHERE version = ?`; 0 rows = someone beat you | `OptimisticLockingFailureException` → 409 | No waiting; great when conflicts are rare. Under a hot-seat rush most work is wasted. |
+| `PESSIMISTIC` | `SELECT ... FOR UPDATE` locks the row first | Wait for the lock, then see `BOOKED` → 409 | Simple to reason about. Buyers queue and hold DB connections while waiting; risk of lock timeouts/deadlocks. |
+| `ATOMIC_UPDATE` | `UPDATE seats SET status='BOOKED' WHERE id=? AND status='AVAILABLE'` | 0 rows updated → 409 | One statement, no read-then-write gap, no explicit lock held across app code. **Default.** |
+
+Switch with `booking.strategy=OPTIMISTIC|PESSIMISTIC|ATOMIC_UPDATE` in `application.properties`.
+
+**About timings:** on in-memory H2 on a laptop, run times vary 10× between runs, so they don't rank the
+strategies. A real comparison needs PostgreSQL + a load test (Step 5).
+
+**Why not just a unique constraint on `bookings.seat_id`?** Cancellations: a cancelled booking keeps its row,
+so the seat could never be sold again. PostgreSQL solves this with a *partial* unique index
+(`... WHERE status = 'CONFIRMED'`) — we add it as a last-line safety net in Step 5. H2 doesn't support it.
 
 ## Run it
 

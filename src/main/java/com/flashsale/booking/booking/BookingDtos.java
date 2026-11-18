@@ -27,10 +27,8 @@ public final class BookingDtos {
             BookingStatus status,
             Instant createdAt) {
 
-
-    
-   
-
+        
+                
         public static BookingResponse from(Booking booking) {
             var seat = booking.getSeat();
             return new BookingResponse(

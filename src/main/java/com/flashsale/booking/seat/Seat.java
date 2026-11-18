@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
 
@@ -38,6 +39,15 @@ public class Seat {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private SeatStatus status = SeatStatus.AVAILABLE;
+
+    /**
+     * Optimistic-lock counter. Hibernate turns every update into
+     *   UPDATE seats SET ..., version = 6 WHERE id = ? AND version = 5
+     * If another transaction already changed the row, 0 rows match and Hibernate
+     * throws an OptimisticLockException instead of silently overwriting.
+     */
+    @Version
+    private Long version;
 
     protected Seat() {
         // required by JPA
