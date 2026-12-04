@@ -62,6 +62,10 @@ Requires Java 21. No Maven install needed (uses the wrapper).
 ./mvnw test                   # run all tests
 ```
 
+Then open **http://localhost:8080** — a seat map where you can book/cancel seats, create events,
+and run a **flash-sale simulator** that fires hundreds of simultaneous booking requests
+(plain HTML/CSS/JS in `src/main/resources/static/`, served by Spring Boot itself).
+
 A demo event with 100 seats is created on startup.
 H2 console: http://localhost:8080/h2-console (JDBC URL `jdbc:h2:mem:tickets`, user `sa`).
 
